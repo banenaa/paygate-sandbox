@@ -1,6 +1,6 @@
 # Paygate Sandbox
 
-[![Tests](https://github.com/roasted-banana/paygate-sandbox/actions/workflows/test.yml/badge.svg)](https://github.com/roasted-banana/paygate-sandbox/actions/workflows/test.yml)
+[![Tests](https://github.com/banenaa/paygate-sandbox/actions/workflows/test.yml/badge.svg)](https://github.com/banenaa/paygate-sandbox/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A self-hosted sandbox that emulates the **2C2P** and **Omise** payment APIs, so you can test an
