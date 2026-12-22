@@ -135,10 +135,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  data:
-                    $ref: '#/components/schemas/Charge'
+                $ref: '#/components/schemas/Charge'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -721,7 +718,7 @@ components:
           description: Percentage of requests that fail randomly.
         duplicateCallback:
           type: boolean
-          description: Send every callback twice.
+          description: Send every single callback twice. A sequence sends exactly what it lists.
         forceError2c2p: { type: string, nullable: true }
         forceErrorOmise: { type: string, nullable: true }
         logTTLDays: { type: integer, minimum: 1 }

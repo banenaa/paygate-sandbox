@@ -145,6 +145,7 @@ describe('2C2P response codes', () => {
 
   test('card declines carry the ISO 8583 code after 40', async () => {
     const cases = [
+      ['insufficient_fund', '4051'],
       ['insufficient_funds', '4051'],
       ['invalid_card_number', '4014'],
       ['invalid_cvc', '4078'],

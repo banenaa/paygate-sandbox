@@ -11,7 +11,7 @@ import { getPayment, deletePayment, updatePayment, appendCallbackHistory } from 
 import { unauthorized } from '../../../../lib/auth.js';
 import { ownsPayment, resolvePrincipal } from '../../../../lib/demoAccess.js';
 import { enforceRateLimit } from '../../../../lib/rateLimit.js';
-import { generateApprovalCode, generateReferenceNo } from '../../../../lib/tokenGenerator.js';
+import { approvalCodeOf, referenceNoOf } from '../../../../lib/tokenGenerator.js';
 import { getRespCodeForStatus, getRespDesc } from '../../../../lib/constants.js';
 import { sendCallback, sendCallbackSequence, buildCallbackPayload, executeCallback } from '../../../../lib/callback.js';
 
@@ -237,8 +237,8 @@ export default async function handler(request, response) {
       };
       
       if (status === 'success' && !payment.approvalCode) {
-        updates.approvalCode = generateApprovalCode();
-        updates.referenceNo = generateReferenceNo();
+        updates.approvalCode = approvalCodeOf(payment);
+        updates.referenceNo = referenceNoOf(payment);
       }
       
       await updatePayment(invoiceNo, updates);
@@ -315,7 +315,7 @@ export default async function handler(request, response) {
         // Record in history
         const historyEntry = {
           sentAt: new Date().toISOString(),
-          url: targetUrl,
+          url: result.url,
           responseStatus: result.status,
           responseTime: result.responseTime,
           success: result.success,
@@ -337,7 +337,7 @@ export default async function handler(request, response) {
         return respondWithJson(200, { success: true, results });
       } else {
         // Single callback - respects duplicateCallback config
-        const result = await sendCallback(invoiceNo, { callbackUrl: targetUrl });
+        const result = await sendCallback(invoiceNo, { callbackUrl: targetUrl, customFields });
         return respondWithJson(200, { success: true, result });
       }
     }

@@ -77,11 +77,15 @@ curl -X POST $BASE/api/admin/payments/T-102/callback -H "$JSON" -H "$ADMIN" \
       ]}'
 ```
 
+The two are identical, reference number and approval code included; for an Omise payment, the event
+`id` too.
+
 **What to assert:** the customer is charged once in your ledger, one confirmation email is sent, and
 no unique-constraint error is thrown.
 
-You can also switch duplication on globally, so *every* callback is doubled for the rest of the
-test run:
+You can also have every *single* callback sent twice: one sent with a status change, or by
+`/callback` with neither a `sequence` nor a `customPayload`. A sequence always sends exactly what it
+lists.
 
 ```bash
 curl -X POST $BASE/api/admin/config -H "$JSON" -H "$ADMIN" \

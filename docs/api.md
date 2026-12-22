@@ -271,21 +271,20 @@ curl -X POST http://localhost:3000/api/omise/charges \
   }'
 ```
 
-Amounts are in **subunits** (satang), matching Omise. The response is the standard charge object,
-wrapped in `data`:
+Amounts are in **subunits** (satang), matching Omise. The response is the charge object itself, as
+Omise returns it:
 
 ```json
 {
-  "data": {
-    "object": "charge",
-    "id": "chrg_test_ahfdyq5lbjporso",
-    "amount": 150000,
-    "currency": "thb",
-    "status": "pending",
-    "paid": false,
-    "authorize_uri": "http://localhost:3000/mock-pay/...",
-    "created_at": "2026-09-01T14:30:22.000Z"
-  }
+  "object": "charge",
+  "id": "chrg_test_ahfdyq5lbjporso",
+  "amount": 150000,
+  "currency": "thb",
+  "status": "pending",
+  "paid": false,
+  "failure_code": null,
+  "authorize_uri": "http://localhost:3000/mock-pay/...",
+  "created_at": "2026-09-01T14:30:22.000Z"
 }
 ```
 
@@ -297,6 +296,11 @@ wrapped in `data`:
 
 Omise webhooks are delivered in the provider's event format, with the charge under `data`. Custom
 fields are merged into `data.metadata`.
+
+A failed charge arrives as `charge.complete` with `data.status` of `failed` and a `failure_code` from
+Omise's list, such as `insufficient_fund` for a decline of `4051`. Omise's documentation names no
+event for a failure, so read the status, not the event name. The same outcome announced twice is the
+same event: same `id`, same content.
 
 ---
 
@@ -342,7 +346,7 @@ still answers `2001`, in progress. Use [`/status`](#post-apiadminpaymentsinvoice
 | Field | Type | Notes |
 | --- | --- | --- |
 | `sequence` | array | Ordered callbacks: `{ status, respCode, delayAfter }` |
-| `customFields` | object | Extra key/value pairs merged into the payload |
+| `customFields` | object | Extra key/value pairs merged into the payload, with a `sequence` or without |
 | `callbackUrl` | string | Overrides the payment's `backendReturnUrl` |
 | `customPayload` | object | Send these exact fields instead of a generated payload (single callback only) |
 

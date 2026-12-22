@@ -165,7 +165,7 @@ describe('payment flows', () => {
     });
 
     assert.equal(status, 200);
-    const charge = body.data;
+    const charge = body;
     assert.equal(charge.object, 'charge');
     assert.ok(charge.id?.startsWith('chrg_'), `expected a chrg_ id, got ${charge.id}`);
     assert.equal(charge.amount, 10000);
@@ -179,13 +179,13 @@ describe('payment flows', () => {
       return_uri: receiver.url
     });
 
-    const chargeId = created.body.data.id;
+    const chargeId = created.body.id;
     const response = await fetch(`${sandbox.baseUrl}/api/omise/charges/${chargeId}`);
     const body = await response.json();
 
     assert.equal(response.status, 200);
-    assert.equal(body.id ?? body.data?.id, chargeId);
-    assert.equal(body.amount ?? body.data?.amount, 5000);
+    assert.equal(body.id, chargeId);
+    assert.equal(body.amount, 5000);
   });
 
   test('inquiry on an unknown invoice reports not found', async () => {

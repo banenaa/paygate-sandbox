@@ -5,17 +5,9 @@
 
 import { getOmiseCharge } from '../../../lib/storage.js';
 import { logRequest } from '../../../lib/logger.js';
-import { generateReferenceNo } from '../../../lib/tokenGenerator.js';
-import { rewriteUrl, omiseAuthorizeUri } from '../../../lib/urlUtils.js';
+import { buildOmiseCharge } from '../../../lib/omiseCharge.js';
+import { applyDelay, checkForceError, getOmiseErrorResponse } from '../../../lib/simulation.js';
 import { enforceRateLimit } from '../../../lib/rateLimit.js';
-
-const OMISE_STATUS_MAP = {
-  pending: 'pending',
-  success: 'successful',
-  failed: 'failed',
-  cancelled: 'reversed',
-  expired: 'expired'
-};
 
 export default async function handler(request, response) {
   const startTime = Date.now();
@@ -96,6 +88,13 @@ export default async function handler(request, response) {
   };
   
   try {
+    // This route answers instead of the catch-all beside it, which applies the
+    // same two. Without them here, retrieving a charge, the call that checks a
+    // webhook, was the one request that could not be made slow or failing.
+    await applyDelay(request);
+    const forceError = await checkForceError(request, 'omise');
+    if (forceError) return logAndRespond(200, getOmiseErrorResponse(forceError), null);
+    
     // Find payment by Omise charge ID or invoiceNo
     const payment = await getOmiseCharge(chargeId);
     
@@ -107,130 +106,12 @@ export default async function handler(request, response) {
       }, null);
     }
     
-    // Convert payment to Omise charge format
-    const omiseStatus = OMISE_STATUS_MAP[payment.status] || 'pending';
-    
-    // Convert amount from main unit (THB) back to smallest currency unit (satangs)
-    const amountInSmallestUnit = Math.round((payment.amount || 0) * 100);
-    
-    // Calculate fee based on transaction_fees (default 1.0% for THB)
-    const feeRate = 1.0;
-    const vatRate = 7.0;
-    const fee = Math.round(amountInSmallestUnit * feeRate / 100);
-    const feeVat = Math.round(fee * vatRate / 100);
-    const net = amountInSmallestUnit - fee;
-    
-    // Calculate expires_at (7 days from creation for pending charges)
-    const createdAt = new Date(payment.createdAt);
-    const expiresAt = new Date(createdAt);
-    expiresAt.setDate(expiresAt.getDate() + 7);
-    const expiresAtISO = expiresAt.toISOString();
-    
-    // Determine boolean flags based on status
-    const isPaid = payment.status === 'success';
-    const isAuthorized = payment.status === 'success';
-    const isExpired = payment.status === 'expired';
-    const isVoided = payment.status === 'cancelled';
-    const isReversed = payment.status === 'cancelled';
-    
-    // Get IP from request if available
-    const ip = request?.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || 
-               request?.headers?.['x-real-ip'] || 
-               null;
-    
-    // Build refunds object with from/to fields
-    const refunds = {
-      object: 'list',
-      data: [],
-      limit: 20,
-      offset: 0,
-      total: 0,
-      location: `/charges/${payment.omiseChargeId || chargeId}/refunds`,
-      order: 'chronological',
-      from: '1970-01-01T00:00:00Z',
-      to: payment.updatedAt || payment.createdAt
-    };
-    
-    // Build transaction_fees object
-    const transactionFees = {
-      fee_flat: '0.0',
-      fee_rate: feeRate.toString(),
-      vat_rate: vatRate.toString()
-    };
-    
-    // Build platform_fee object
-    const platformFee = {
-      fixed: null,
-      amount: null,
-      percentage: null
-    };
-    
-    const chargeResponse = {
-      object: 'charge',
-      id: payment.omiseChargeId || chargeId,
-      location: `/charges/${payment.omiseChargeId || chargeId}`,
-      amount: amountInSmallestUnit,
-      acquirer_reference_number: null,
-      net: net,
-      fee: fee,
-      fee_vat: feeVat,
-      interest: 0,
-      interest_vat: 0,
-      funding_amount: amountInSmallestUnit,
-      refunded_amount: 0,
-      transaction_fees: transactionFees,
-      platform_fee: platformFee,
-      currency: payment.currencyCode.toLowerCase(),
-      funding_currency: payment.currencyCode.toLowerCase(),
-      ip: ip,
-      refunds: refunds,
-      link: null,
-      description: payment.description || null,
-      metadata: payment.omiseMetadata || {},
-      card: payment.omiseCard || null,
-      source: payment.omiseSource || null,
-      schedule: null,
-      linked_account: null,
-      customer: null,
-      dispute: null,
-      transaction: payment.tranRef || (isPaid ? generateReferenceNo() : null),
-      failure_code: null,
-      failure_message: null,
-      merchant_advice: null,
-      status: omiseStatus,
-      authorize_uri: omiseAuthorizeUri(payment, request),
-      return_uri: payment.frontendReturnUrl ? rewriteUrl(payment.frontendReturnUrl) : null,
-      created_at: payment.createdAt,
-      paid_at: isPaid ? payment.updatedAt : null,
-      authorized_at: isAuthorized ? payment.updatedAt : null,
-      expires_at: expiresAtISO,
-      expired_at: isExpired ? payment.updatedAt : null,
-      reversed_at: isReversed ? payment.updatedAt : null,
-      multi_capture: false,
-      zero_interest_installments: false,
-      branch: null,
-      terminal: null,
-      device: null,
-      authorized: isAuthorized,
-      capturable: false,
-      capture: true,
-      disputable: isPaid,
-      livemode: false,
-      refundable: isPaid,
-      partially_refundable: isPaid,
-      reversed: isReversed,
-      reversible: false,
-      voided: isVoided,
-      paid: isPaid,
-      expired: isExpired,
-      can_perform_void: false,
-      approval_code: payment.approvalCode || null
-    };
+    const chargeResponse = buildOmiseCharge(payment, request);
     
     console.log('✅ Omise charge retrieved:', { 
       chargeId, 
       invoiceNo: payment.invoiceNo,
-      status: omiseStatus 
+      status: chargeResponse.status
     });
     
     return logAndRespond(200, chargeResponse, payment.invoiceNo);

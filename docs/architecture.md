@@ -143,7 +143,7 @@ itself, so one misbehaving transaction does not disturb the others in a test run
 
 [`lib/logger.js`](../lib/logger.js) records each provider request and its response — method, path,
 headers, bodies — into the same store, with a seven-day TTL. Bodies over 10 KB are kept as a
-truncated preview. The dashboard renders it, which is the point: an integrator wants to see exactly
+truncated preview, and a card number is kept as its last four digits, its security code not at all. The dashboard renders it, which is the point: an integrator wants to see exactly
 what their code sent.
 
 Headers are the part that needs care, because they carry credentials. `sanitizeHeaders` redacts an
