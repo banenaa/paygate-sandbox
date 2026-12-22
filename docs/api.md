@@ -27,7 +27,8 @@ curl http://localhost:3000/api/admin/payments \
 A browser signs in with `POST /api/admin/login` instead, which answers with an `HttpOnly` session
 cookie lasting twelve hours; `POST /api/admin/logout` ends it. The password itself is not accepted
 from a cookie — see [decision 18](decisions.md#18-the-browser-holds-a-session-not-the-password).
-Anything else returns `401`.
+Anything else returns `401`. So does the right password after ten wrong ones from one client, until
+the minute is up: a limit that let the right guess through would not stop a guesser.
 
 ### Demo visitors
 
@@ -81,7 +82,8 @@ curl http://localhost:3000/api/2c2p/token -H "X-Demo-Token: $TOKEN" \
 ## Per-request simulation headers
 
 Two headers change how a single request behaves, without touching the shared
-config. They work on any provider endpoint, need no admin password, and
+config. They work on every provider endpoint except `GET /api/2c2p/info` and
+`GET /api/2c2p/qr/:invoiceNo`, which only read back what is stored. They need no admin password, and
 outrank whatever the dashboard has set — which is the point: one caller can
 test its timeout handling without making every other caller slow.
 

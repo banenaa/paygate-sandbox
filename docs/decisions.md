@@ -298,6 +298,14 @@ half that was already right gets tested.
 _Later:_ the KV half is no longer out of the suite's reach. `test/storage-kv.test.js` runs it against a
 stand-in (decision 27).
 
+_Later, 22 December 2026:_ the helper is gone, and so is the write it served. A session was one JSON
+value, read whole and written whole, so on KV two callbacks landing together could each erase the
+other, on the page that exists to show what arrived. A capture is now an entry in a Redis list, added
+with `RPUSH`, and the expiry is set once, by the first write, so there is nothing left to compute. The
+window is the same 24 hours. [Decision 11](#11-a-callback-delivered-and-not-recorded-is-this-tool-failing)
+leaves a payment's history as it was, because payments last a week and would have had to be moved;
+sessions last a day, and those open at the deploy lose what they had captured.
+
 _Later:_ Vercel retired KV in December 2024 and moved existing stores to Upstash, which answers the same
 REST API, so nothing here changed. A new deployment installs Upstash from the Marketplace
 ([deployment.md](deployment.md#storage)).

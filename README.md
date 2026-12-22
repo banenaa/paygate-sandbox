@@ -127,7 +127,7 @@ with a 4xx or 5xx. A client that retries on the HTTP status will not retry here.
 | [docs/architecture.md](docs/architecture.md) | How it is put together, and why |
 | [docs/decisions.md](docs/decisions.md) | Why it is shaped this way, and what each choice cost |
 | [docs/deployment.md](docs/deployment.md) | Deploying to Vercel, and hardening a public instance |
-| [openapi.yaml](openapi.yaml) | Machine-readable spec — import straight into Postman or Insomnia |
+| [openapi.yaml](openapi.yaml) | Machine-readable spec of the main routes — import straight into Postman or Insomnia |
 
 ## Configuration
 
