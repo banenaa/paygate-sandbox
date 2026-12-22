@@ -13,6 +13,11 @@ info:
     - **Admin API** (`/api/admin`) — drives the sandbox. Requires the admin password.
     - **Sandbox APIs** (`/api/inspect`, `/api/demo`) — built-in callback receiver and guided demo.
 
+    **This file covers the routes an integration and its tests reach for most, not every route.**
+    Left out: signing in and out, the logs, clearing payments, the response codes, reading an
+    inquiry setting back, Omise tokens and sources, and the 2C2P `payment`, `optionDetails`,
+    `info` and `qr` routes. `docs/api.md` describes them.
+
     Unofficial and not affiliated with 2C2P or Omise. Processes no real money.
   license:
     name: MIT
@@ -415,7 +420,7 @@ paths:
                 summary: Fail 30% of requests
                 value: { failureRate: 30 }
               duplicates:
-                summary: Send every callback twice
+                summary: Send every single callback twice; a sequence sends what it lists
                 value: { duplicateCallback: true }
       responses:
         '200': { description: Updated }

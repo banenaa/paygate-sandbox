@@ -5,7 +5,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startSandbox, postJson, adminHeaders, uniqueInvoice } from './helpers.js';
-import { inspectorTTLRemaining } from '../lib/storage.js';
 
 describe('callback inspector', () => {
   let sandbox;
@@ -132,6 +131,19 @@ describe('callback inspector', () => {
     assert.equal(session.captures[49].body.i, 54);
   });
 
+  test('keeps every callback when many arrive at once', async () => {
+    const { body: created } = await postJson(`${sandbox.baseUrl}/api/inspect`, {});
+    const url = `${sandbox.baseUrl}/api/inspect/${created.sessionId}`;
+
+    const answers = await Promise.all(
+      Array.from({ length: 30 }, (_, i) => postJson(url, { i }))
+    );
+
+    const session = await (await fetch(url)).json();
+    assert.deepEqual(session.captures.map(c => c.body.i).sort((a, b) => a - b), [...Array(30).keys()]);
+    assert.equal(new Set(answers.map(a => a.body.count)).size, 30, 'each is told a count of its own');
+  });
+
   test('an end-to-end callback lands in the inspector', async () => {
     const { body: created } = await postJson(`${sandbox.baseUrl}/api/inspect`, {});
     const callbackUrl = `${sandbox.baseUrl}/api/inspect/${created.sessionId}`;
@@ -248,53 +260,5 @@ describe('guided demo', () => {
     assert.equal(payment.status, 'success');
     assert.equal(payment.statusHistory.at(-1).status, payment.status, 'the timeline stops short of the status');
     assert.ok(payment.respDesc, 'a settled payment has no response description');
-  });
-});
-
-/*
- * The two storage backends have to expire a session at the same moment.
- *
- * They did not. The local store dropped sessions 24 hours after `createdAt`,
- * while every KV write set a fresh 24-hour `ex` — so a session receiving one
- * callback a day lived forever on the deployed path and expired on the dev
- * one. Both module comments promise a shared demo never accumulates; only the
- * absolute reading keeps that.
- *
- * Tested here rather than through the API because the divergence lives in the
- * branch a test run never takes: `useKV` is false without KV credentials, so
- * an end-to-end test exercises the half that was already right.
- */
-describe('inspector session expiry', () => {
-  const DAY = 24 * 60 * 60;
-  const agedHours = (hours) => ({
-    createdAt: new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
-  });
-
-  test('counts down from creation rather than resetting on each write', () => {
-    const remaining = inspectorTTLRemaining(agedHours(23));
-
-    assert.ok(remaining > 0, 'a 23-hour-old session is still live');
-    assert.ok(
-      remaining <= DAY - 23 * 60 * 60 + 2,
-      'a write must not hand the session another full day'
-    );
-  });
-
-  test('gives a fresh session close to the whole window', () => {
-    const remaining = inspectorTTLRemaining({ createdAt: new Date().toISOString() });
-
-    assert.ok(remaining > DAY - 5 && remaining <= DAY);
-  });
-
-  test('reports nothing left once the window has passed', () => {
-    assert.equal(inspectorTTLRemaining(agedHours(25)), 0);
-  });
-
-  test('gives an unreadable timestamp a full window rather than dropping it', () => {
-    // Failing open here is deliberate: losing a live session over a parsing
-    // problem is the worse failure of the two.
-    assert.equal(inspectorTTLRemaining({ createdAt: 'not a date' }), DAY);
-    assert.equal(inspectorTTLRemaining({}), DAY);
-    assert.equal(inspectorTTLRemaining(null), DAY);
   });
 });

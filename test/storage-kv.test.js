@@ -15,9 +15,12 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  appendInspectorCapture,
   countLiveDemoVisitors,
+  deleteInspectorSession,
   deletePayment,
   getAllPayments,
+  getInspectorSession,
   getOmiseCharge,
   getPayment,
   getPaymentByToken,
@@ -49,6 +52,7 @@ class FakeKv {
     this.expiries = new Map();
     this.sets = new Map();
     this.zsets = new Map();
+    this.lists = new Map();
     this.calls = [];
     this.offset = 0;
   }
@@ -61,9 +65,10 @@ class FakeKv {
     const expiry = this.expiries.get(key);
     if (expiry !== undefined && expiry <= this.now()) {
       this.values.delete(key);
+      this.lists.delete(key);
       this.expiries.delete(key);
     }
-    return this.values.has(key);
+    return this.values.has(key) || this.lists.has(key);
   }
 
   /** Write a value as a deployment before this change would have: no expiry. */
@@ -83,6 +88,7 @@ class FakeKv {
 
   async set(key, value, options) {
     this.calls.push('set');
+    if (options?.nx && this.live(key)) return null;
     this.values.set(key, typeof value === 'string' ? value : JSON.stringify(value));
     if (options?.ex) this.expiries.set(key, this.now() + options.ex * 1000);
     else this.expiries.delete(key);
@@ -93,10 +99,50 @@ class FakeKv {
     this.calls.push('del');
     let removed = 0;
     for (const key of keys) {
-      if (this.values.delete(key)) removed++;
+      if (this.values.delete(key) || this.lists.delete(key)) removed++;
       this.expiries.delete(key);
     }
     return removed;
+  }
+
+  async rpush(key, ...entries) {
+    this.calls.push('rpush');
+    this.live(key);
+    const list = [...(this.lists.get(key) ?? []), ...entries];
+    this.lists.set(key, list);
+    return list.length;
+  }
+
+  async ltrim(key, start) {
+    this.calls.push('ltrim');
+    this.lists.set(key, (this.lists.get(key) ?? []).slice(start));
+  }
+
+  async lrange(key) {
+    this.calls.push('lrange');
+    return this.live(key) ? this.lists.get(key).map(deserialise) : [];
+  }
+
+  async expire(key, seconds, option) {
+    this.calls.push('expire');
+    if (option === 'nx' && this.expiries.has(key)) return 0;
+    this.expiries.set(key, this.now() + seconds * 1000);
+    return 1;
+  }
+
+  /** A transaction: commands queue up, and run in turn when it is sent. */
+  multi() {
+    const queued = [];
+    const chain = new Proxy({}, {
+      get: (_, method) => (method === 'exec'
+        ? async () => {
+          const results = [];
+          for (const [name, args] of queued) results.push(await this[name](...args));
+          return results;
+        }
+        : (...args) => { queued.push([method, args]); return chain; })
+    });
+    return chain;
   }
 
   async sadd(key, ...members) {
@@ -298,6 +344,49 @@ describe('a log write costs one round trip', () => {
     assert.equal(await trimLogIndex(), 3);
     assert.equal(kv.zsets.get('logs:list').size, 500);
     assert.deepEqual(['log:0:x', 'log:1:x', 'log:2:x', 'log:3:x'].map(k => kv.values.has(k)), [false, false, false, true]);
+  });
+});
+
+describe('an inspector session', () => {
+  const HOUR = DAY / 24;
+  const bodies = async id => (await getInspectorSession(id)).captures.map(c => c.body);
+
+  test('keeps every capture of a burst', async () => {
+    const counts = await Promise.all([0, 1, 2, 3, 4].map(body => appendInspectorCapture('s_1', { body }, 50)));
+
+    assert.deepEqual((await bodies('s_1')).sort(), [0, 1, 2, 3, 4]);
+    assert.deepEqual(counts.sort(), [1, 2, 3, 4, 5]);
+  });
+
+  test('keeps the newest captures past the cap, and counts what it kept', async () => {
+    let count;
+    for (const body of [0, 1, 2, 3]) count = await appendInspectorCapture('s_1', { body }, 3);
+
+    assert.deepEqual(await bodies('s_1'), [1, 2, 3]);
+    assert.equal(count, 3);
+  });
+
+  test('ends a day after its first capture, however late the last one came', async () => {
+    await appendInspectorCapture('s_1', { body: 'first' }, 50);
+    kv.advance(23 * HOUR);
+    await appendInspectorCapture('s_1', { body: 'late' }, 50);
+    assert.deepEqual(await bodies('s_1'), ['first', 'late']);
+
+    kv.advance(2 * HOUR);
+    assert.equal(await getInspectorSession('s_1'), null);
+
+    // And nothing of the old one is left for a session that reuses the id.
+    await appendInspectorCapture('s_1', { body: 'new' }, 50);
+    assert.deepEqual(await bodies('s_1'), ['new']);
+  });
+
+  test('is gone, captures and all, once deleted', async () => {
+    await appendInspectorCapture('s_1', { body: 'old' }, 50);
+    await deleteInspectorSession('s_1');
+    assert.equal(await getInspectorSession('s_1'), null);
+
+    await appendInspectorCapture('s_1', { body: 'new' }, 50);
+    assert.deepEqual(await bodies('s_1'), ['new']);
   });
 });
 

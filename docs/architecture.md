@@ -72,16 +72,16 @@ The fallback is not a toy. It is what makes `npm install && npm run dev` suffici
 the test suite runs against — each test process gets its own `DATA_DIR`, so runs are isolated and
 nothing has to be cleaned up between them.
 
-Inspector sessions use KV's native TTL (`{ ex: seconds }`) where available, and a timestamp sweep on
+Inspector sessions use KV's native TTL where available, and a timestamp sweep on
 read locally. Both expire 24 hours after the session was created, so a shared deployment does not
 accumulate.
 
 The word doing the work there is *created*. Each KV write used to set a fresh 24-hour `ex`, which is
 a sliding TTL — a session receiving one callback a day would have lived indefinitely on the deployed
 path while expiring on the dev one, and the "does not accumulate" sentence would have been true only
-of the backend nobody deploys. `inspectorTTLRemaining` now hands KV what is left of the original
-window, and has its own tests, because a TTL that is wrong in this direction shows no symptom: a
-session that outlives its window looks exactly like one that has not reached it yet.
+of the backend nobody deploys. Only the first write sets an expiry now (`nx`), and that has a test of
+its own, because a TTL that is wrong in this direction shows no symptom: a session that outlives its
+window looks exactly like one that has not reached it yet.
 
 A session holds at most fifty captures, each at most 64 KB once serialised. Both caps are needed —
 counting alone bounds nothing, since one capture carries whatever body was posted. Oversized bodies
