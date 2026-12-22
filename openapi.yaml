@@ -434,7 +434,7 @@ paths:
                 type: object
                 properties:
                   success: { type: boolean }
-                  sessionId: { type: string, example: s_mthdz48kst3cgr }
+                  sessionId: { type: string, example: s_4f1c0b7a92e35d68c1f4a0b7d9e26c53 }
                   callbackUrl: { type: string, format: uri }
         '429':
           $ref: '#/components/responses/RateLimited'
@@ -588,7 +588,7 @@ components:
       schema:
         type: string
         pattern: '^[A-Za-z0-9_-]{1,64}$'
-      example: s_mthdz48kst3cgr
+      example: s_4f1c0b7a92e35d68c1f4a0b7d9e26c53
 
   responses:
     Unauthorized:

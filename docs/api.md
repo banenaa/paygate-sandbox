@@ -10,6 +10,8 @@ Three groups of endpoints:
 
 All requests and responses are JSON. Provider and sandbox APIs are rate limited per client IP
 (`RATE_LIMIT_MAX`, 60/minute by default) and answer `429` with a `Retry-After` header when exceeded.
+A test suite in CI is one client: against a shared instance it meets this limit quickly, and
+`/api/demo/*` has a lower one, ten a minute. Run your own copy with `RATE_LIMIT_MAX=0`.
 
 ---
 
@@ -112,10 +114,10 @@ options than sleeping.
 ## 2C2P
 
 > **Plain JSON, not JWT.** 2C2P's production API wraps request and response payloads in
-> JWT/JWE signed with a merchant key pair. This sandbox accepts and returns unwrapped JSON.
-> Point an integration at it with encryption disabled in test configuration, or let your
-> signing code wrap a payload the sandbox ignores. The signing step itself is not exercised
-> here and needs its own test against the provider's real sandbox.
+> JWT/JWE signed with a merchant key pair. This sandbox accepts and returns unwrapped JSON, and
+> refuses a request that carries only a signed `payload` (`9005`). Point an integration at it with
+> encryption disabled in test configuration. The signing step is not exercised here, and neither is
+> checking the signature on a callback; both need their own test.
 
 ### `POST /api/2c2p/token`
 
@@ -294,6 +296,18 @@ Omise returns it:
 | `POST /api/omise/tokens` | Create a card token |
 | `POST /api/omise/sources` | Create a source (PromptPay, internet banking, …) |
 
+An Omise payment here takes its callback address and its name in the admin routes from the charge:
+
+| Field | Effect |
+| --- | --- |
+| `webhook_endpoints` | The first URL receives the webhooks |
+| `metadata.callbackUrl` | Used when `webhook_endpoints` is absent |
+| `metadata.invoiceNo` | The `:invoiceNo` to use in `/api/admin/payments/:invoiceNo/…`; without it one is generated |
+
+`return_uri` is where the customer's browser goes, not where webhooks go. A charge with neither of the
+first two, on an instance with no `DEFAULT_CALLBACK_URL`, has nowhere to send a webhook, and
+`/callback` answers `No callback URL configured`.
+
 Omise webhooks are delivered in the provider's event format, with the charge under `data`. Custom
 fields are merged into `data.metadata`.
 
@@ -313,11 +327,11 @@ Lists payments, newest first.
 | Query | Default | Notes |
 | --- | --- | --- |
 | `page` | `1` | |
-| `limit` | `20` | |
+| `limit` | `50` | At most `100` |
 | `provider` | all | `2c2p` or `omise` |
 | `status` | all | `pending`, `success`, `failed`, `cancelled`, `expired` |
 | `method` | all | Channel code |
-| `search` | — | Matches invoice number |
+| `search` | — | Matches the invoice number and the description |
 
 ### `GET /api/admin/payments/:invoiceNo`
 
@@ -381,13 +395,14 @@ event envelope. `customPayload` replaces the payload's contents, not the envelop
 
 ### `POST /api/admin/payments/:invoiceNo/inquiry-config`
 
-Makes inquiries on one payment misbehave.
+Makes inquiries on one payment misbehave. 2C2P only: on an Omise payment it answers success and
+changes nothing, because Omise has no inquiry. A field left out is reset to its default.
 
 | Field | Values | Notes |
 | --- | --- | --- |
 | `behavior` | `normal`, `delay`, `error`, `timeout` | `timeout` sends no answer at all: the inquiry is logged with status 0 and left open until your client gives up |
 | `delay` | milliseconds | Used when `behavior` is `delay` |
-| `errorCode` | response code | Used when `behavior` is `error` |
+| `errorCode` | response code | Required when `behavior` is `error`; without it the inquiry answers normally |
 
 ### `GET` / `POST /api/admin/config`
 
@@ -400,7 +415,7 @@ Global simulation settings for the admin; a demo visitor's own for a visitor (ab
 | `duplicateCallback` | boolean | Send a single callback twice; a sequence sends exactly what it lists |
 | `forceError2c2p` | string | Force this response code on 2C2P |
 | `forceErrorOmise` | string | Force this error on Omise |
-| `logTTLDays` | number | How long request logs are kept |
+| `logTTLDays` | number | How long request logs are kept, in days. The deployed store never keeps one longer than 7, and keeps at most 500 |
 | `customFieldPresets` | array | `[{ name, fields }]` saved presets |
 
 ### Other admin routes
@@ -411,7 +426,9 @@ Global simulation settings for the admin; a demo visitor's own for a visitor (ab
 | `POST /api/admin/payments/clear` | Delete all payments |
 | `GET /api/admin/logs` | Request log, newest first. `type`, `invoiceNo`, `page`, `limit` (max 100); filters match across every retained log, not just the page shown |
 | `GET /api/admin/response-codes` | Every supported code, by provider |
-| `POST /api/admin/login` | Verify a password |
+| `POST /api/admin/login` | Sign in: checks the password and sets the session cookie |
+| `POST /api/admin/logout` | End the session |
+| `DELETE /api/admin/logs` | Clear the request log |
 
 ---
 
@@ -429,15 +446,15 @@ recent callbacks.
 
 ```bash
 curl -s -X POST http://localhost:3000/api/inspect
-# {"success":true,"sessionId":"s_mth…","callbackUrl":"http://localhost:3000/api/inspect/s_mth…"}
+# {"success":true,"sessionId":"s_4f1c…","callbackUrl":"http://localhost:3000/api/inspect/s_4f1c…"}
 
-curl http://localhost:3000/api/inspect/s_mth…
+curl http://localhost:3000/api/inspect/s_4f1c…
 ```
 
 ```json
 {
   "success": true,
-  "sessionId": "s_mth…",
+  "sessionId": "s_4f1c…",
   "captures": [
     {
       "receivedAt": "2026-09-01T14:31:02.145Z",

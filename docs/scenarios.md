@@ -29,13 +29,29 @@ Swap `$HOOK` for your own endpoint once you are testing your real handler.
 curl -X POST $BASE/api/2c2p/token -H "$JSON" \
   -d "{\"invoiceNo\":\"T-100\",\"amount\":1500,\"backendReturnUrl\":\"$HOOK\"}"
 
+# Settle it. This is what an inquiry will answer
+curl -X POST $BASE/api/admin/payments/T-100/status -H "$JSON" -H "$ADMIN" \
+  -d '{"status":"success","respCode":"0000"}'
+
+# Deliver the callback. This does not change the status
 curl -X POST $BASE/api/admin/payments/T-100/callback -H "$JSON" -H "$ADMIN" \
   -d '{"sequence":[{"status":"success","respCode":"0000","delayAfter":0}]}'
 
 curl -s $BASE/api/inspect/$SESSION
 ```
 
-**What to assert:** your handler marks the order paid, and the callback carries an `approvalCode`.
+**What to assert:** your handler asks before it believes, then marks the order paid, and the callback
+carries an `approvalCode`.
+
+**Do not ship goods on the callback alone.** Anyone who learns your callback address can post
+"success" to it. In production, check the callback's signature, then confirm the outcome with the
+provider: an inquiry for 2C2P, `GET /charges/:id` for Omise. Compare the amount and the currency too.
+Here you can test the second half, and the case where the two disagree: skip the `/status` step, and
+the callback says paid while the inquiry still answers `2001`, in progress. The order must stay unpaid.
+
+```bash
+curl -s -X POST $BASE/api/2c2p/inquiry -H "$JSON" -d '{"invoiceNo":"T-100"}'
+```
 
 ---
 
@@ -90,6 +106,9 @@ lists.
 ```bash
 curl -X POST $BASE/api/admin/config -H "$JSON" -H "$ADMIN" \
   -d '{"duplicateCallback": true}'
+
+# Put it back: it applies to every payment until you do
+curl -X POST $BASE/api/admin/config -H "$JSON" -H "$ADMIN" -d '{"duplicateCallback": false}'
 ```
 
 ---
@@ -163,7 +182,10 @@ curl -X POST $BASE/api/admin/payments/T-100/inquiry-config -H "$JSON" -H "$ADMIN
 Move the payment on without delivering anything:
 
 ```bash
-curl -X POST $BASE/api/admin/payments/T-100/status -H "$JSON" -H "$ADMIN" \
+curl -X POST $BASE/api/2c2p/token -H "$JSON" \
+  -d "{\"invoiceNo\":\"T-104\",\"amount\":750,\"backendReturnUrl\":\"$HOOK\"}"
+
+curl -X POST $BASE/api/admin/payments/T-104/status -H "$JSON" -H "$ADMIN" \
   -d '{"status": "success", "respCode": "0000"}'
 ```
 
@@ -181,9 +203,12 @@ curl -X POST $BASE/api/admin/config -H "$JSON" -H "$ADMIN" \
   -d '{"failureRate": 30}'
 ```
 
-Roughly 30% of provider requests now fail. Useful for exercising retry and backoff logic.
+Roughly 30% of provider requests now fail. Useful for exercising retry and backoff logic, with one
+catch: an injected failure is an HTTP `200` whose body carries the error (`respCode` `9999` for 2C2P,
+`"object": "error"` for Omise). A client that retries on the HTTP status alone will not retry here,
+so assert that yours reads the body.
 
-Reset with `{"failureRate": 0}`.
+Reset with `{"failureRate": 0}`; until then the scenarios below fail about one time in three as well.
 
 ---
 
@@ -237,13 +262,20 @@ Same ideas, different shapes. Amounts are in subunits:
 
 ```bash
 CHARGE=$(curl -s -X POST $BASE/api/omise/charges -H "$JSON" \
-  -d "{\"amount\":150000,\"currency\":\"thb\",\"return_uri\":\"$HOOK\"}" \
-  | sed 's/.*"id":"\([^"]*\)".*/\1/')
+  -d "{\"amount\":150000,\"currency\":\"thb\",\"return_uri\":\"https://shop.example/return\",
+       \"webhook_endpoints\":[\"$HOOK\"],\"metadata\":{\"invoiceNo\":\"O-100\"}}" \
+  | sed 's/.*"id":"\(chrg_[^"]*\)".*/\1/')
 
+# Settle it, then deliver the webhook. The admin routes know it by metadata.invoiceNo
+curl -X POST $BASE/api/admin/payments/O-100/status -H "$JSON" -H "$ADMIN" -d '{"status":"success"}'
+curl -X POST $BASE/api/admin/payments/O-100/callback -H "$JSON" -H "$ADMIN" -d '{}'
+
+# What your handler should do on receiving it: ask for the charge
 curl -s $BASE/api/omise/charges/$CHARGE
 ```
 
-Webhooks use Omise's event envelope, so assert against `data.status` rather than `respCode`.
+Webhooks go to `webhook_endpoints`, not to `return_uri`, which is where the customer's browser is
+sent. They use Omise's event envelope, so assert against `data.status` rather than `respCode`.
 
 ---
 

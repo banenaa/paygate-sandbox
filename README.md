@@ -102,25 +102,18 @@ as presets.
 **Payload encryption.** 2C2P's production API wraps requests and responses in JWT/JWE
 with a merchant key pair; this sandbox speaks plain JSON only. That is a deliberate
 limit, not an oversight: reproducing the crypto would mean shipping a key exchange and
-would make the sandbox harder to point at than the thing it replaces, while testing
-almost nothing about your own integration.
+would make the sandbox harder to point at than the thing it replaces.
 
-The consequence is worth stating plainly. If your integration builds a signed payload
-before sending, that signing step is **not** exercised here, and pointing it at this
-sandbox needs the encryption layer disabled in test configuration. Two ways round it:
+The consequence is worth stating plainly. Send plain JSON: a request that carries only a signed
+`{"payload": "<jwt>"}` is refused with `9005`, mandatory fields missing. Your integration needs a
+switch that turns the encryption layer off in the test environment, and that switch must not be
+settable in production. The signing step is **not** exercised here, so it needs its own test against
+the provider's real sandbox at least once. This tool is for the state machine around it: the
+declines, the duplicates, the ordering and the timeouts.
 
-- Keep the signing code in the path and let it wrap a payload this sandbox ignores.
-  Your code runs; only the sandbox's verification is missing.
-- Switch the encryption off in the test environment, which is what most integrations
-  already support, and test the transaction logic in isolation.
-
-Either way, the crypto layer needs its own test against the provider's real sandbox at
-least once. This tool is for the state machine around it: the declines, the duplicates,
-the ordering and the timeouts.
-
-**Webhook signatures.** Omise signs its webhooks (`Omise-Signature`); callbacks from here are
-unsigned, so the code that checks a signature is not exercised. It is what stops a forged "paid"
-callback, so test it on its own.
+**Callback signatures.** 2C2P sends its callback as a signed token and Omise signs its webhooks
+(`Omise-Signature`). Callbacks from here are plain JSON and unsigned, so the code that checks a
+signature is not exercised. It is what stops a forged "paid" callback, so test it on its own.
 
 **Omise's error statuses.** A forced Omise error answers `200` with an error body, where Omise answers
 with a 4xx or 5xx. A client that retries on the HTTP status will not retry here.
@@ -148,12 +141,12 @@ Everything is optional; the defaults give a working local instance.
 | `URL_REWRITE_RULES` | — | Rewrite callback hosts, e.g. `api.example.com=>staging-api.example.com` |
 | `ALLOW_PRIVATE_CALLBACKS` | `true` locally, `false` once deployed | Whether callbacks may target private and loopback addresses. An explicit value wins either way |
 | `RATE_LIMIT_MAX` | `60` | Requests per IP per minute; `0` disables |
-| `TRUST_PROXY` | unset | Set `true` behind a proxy, so the limit counts the client rather than the proxy's address ([why](docs/deployment.md#2-keep-the-rate-limit-on)) |
+| `TRUST_PROXY` | unset | Set `true` on Vercel, or behind a proxy that replaces `X-Forwarded-For`, so the limit counts the client rather than the proxy's address ([why](docs/deployment.md#2-keep-the-rate-limit-on)) |
 | `MOCK_MAX_DELAY_MS` | `30000` | Ceiling on a delay a caller requests by header or per-payment setting |
 | `DEMO_TTL_SECONDS` | `86400` | How long a demo visitor and their sample payments last |
 | `DEMO_MAX_LIVE_PAYMENTS` | `2000` | Live visitor payments before demo sign-in answers `503` |
 | `PAYMENT_TTL_SECONDS` | `604800` | How long a payment is kept after it is first saved (a week) |
-| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | — | Use Vercel KV instead of local JSON files |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | — | Use a Redis store with a REST API (Upstash, from the Vercel Marketplace) instead of local JSON files |
 | `DATA_DIR` | `./data` | Where the local JSON files live (ignored when KV is configured) |
 | `PORT` | `3000` | Port of the local dev server (`npm run dev`) |
 | `HOST` | `127.0.0.1` | Address the local dev server listens on. Set `0.0.0.0` to reach it from another machine |
