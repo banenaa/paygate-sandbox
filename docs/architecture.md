@@ -51,13 +51,21 @@ A payment record keeps a `provider` field, and the two places that care —
 response — branch on it. Everything in between (storage, status transitions, simulation, logging) is
 provider-agnostic.
 
-Adding a third provider means: a directory under `api/`, a payload builder in `lib/callback.js`, and
-its response codes in `api/admin/config.js`. No changes to storage or the dashboard.
+Adding a third provider means:
+
+- routes under `api/`. Vercel's Hobby plan took twelve functions when this was deployed and refused a
+  thirteenth, and there are twelve files under `api/` now, so fold the routes into one catch-all file
+  and merge two existing ones, or use a plan with more
+- a payload builder in `lib/callback.js`
+- its codes in `lib/constants.js`, and the errors it can be forced to give in `lib/simulation.js`
+- a `forceError…` setting of its own, in the defaults in `lib/storage.js` and in the dashboard
+- the dashboard's provider filter
+- a lookup in `lib/storage.js`, if the provider names a payment by its own id as Omise does
 
 ## Storage
 
 [`lib/storage.js`](../lib/storage.js) is the only module that touches persistence, and it picks a
-backend at import time: Vercel KV when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are both set, JSON
+backend at import time: a Redis store (Vercel KV, now Upstash) when `KV_REST_API_URL` and `KV_REST_API_TOKEN` are both set, JSON
 files under `data/` otherwise.
 
 The fallback is not a toy. It is what makes `npm install && npm run dev` sufficient, and it is what

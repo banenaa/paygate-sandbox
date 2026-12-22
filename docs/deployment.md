@@ -25,14 +25,16 @@ vercel
 ### Storage
 
 The JSON-file fallback does **not** work on Vercel: serverless filesystems are ephemeral and not
-shared between instances, so payments would vanish unpredictably. Create a KV store and attach it:
+shared between instances, so payments would vanish unpredictably. Attach a Redis store:
 
-```bash
-vercel kv create paygate-sandbox-kv
-```
+1. In the Vercel dashboard, open the project's **Storage** tab and install **Upstash for Redis** from
+   the Marketplace. Connect it to this project, for production and preview.
+2. Check that the project now has `KV_REST_API_URL` and `KV_REST_API_TOKEN` (`vercel env ls`). If the
+   integration used other names, add these two with its REST URL and its read-write REST token.
+3. Redeploy. `lib/storage.js` uses the store as soon as both are present.
 
-Attaching it sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically, and `lib/storage.js`
-switches to KV as soon as both are present.
+"KV" in the names, and in the rest of these documents, is Vercel KV, which this was built on. Vercel
+retired it in December 2024 and moved existing stores to Upstash, which answers the same REST API.
 
 ### Environment variables
 
@@ -44,13 +46,13 @@ Set these in the Vercel dashboard, or with `vercel env add`:
 | `MOCK_SERVER_URL` | `https://your-app.vercel.app` | Builds correct redirect and inspector URLs |
 | `ALLOW_PRIVATE_CALLBACKS` | `false` | **Required for a public instance** — **enforced**: unset behaves as `false` once deployed |
 | `RATE_LIMIT_MAX` | `60` | Or lower, if the instance is widely shared |
-| `TRUST_PROXY` | `true` | Required behind a proxy, or every client shares one bucket |
+| `TRUST_PROXY` | `true` | Required on Vercel, or every client shares one bucket. Elsewhere, read [below](#2-keep-the-rate-limit-on) first |
 
 Redeploy after changing them; existing warm instances keep the values they started with.
 
-### The first two are enforced, not advised
+### Two of these are enforced, not advised
 
-They used to be advice, and advice in a table is a thing people skip. A
+`ADMIN_PASSWORD` and `ALLOW_PRIVATE_CALLBACKS` used to be advice, and advice in a table is a thing people skip. A
 deployment that forgot `ADMIN_PASSWORD` served its dashboard, logs and config
 API to anyone who had read this repository's README; one that forgot
 `ALLOW_PRIVATE_CALLBACKS` ran the SSRF guard in its permissive mode. Both
@@ -82,10 +84,10 @@ any of the four logs a `[deployment]` line naming what is missing, and logs agai
 only if the list changes. It is a log line, and nothing refuses to run — a
 deployment that never reads its logs still runs with the problem.
 
-Most of these are read per request, so a new instance picks them up immediately. `ADMIN_PASSWORD`
-is the exception — it is captured once when `lib/auth.js` loads, so a rotated password does not
-take effect until every warm instance has cycled. Rotate it expecting a window where both the old
-and new value are live somewhere, rather than a clean cutover.
+On Vercel a changed variable reaches only a new deployment, whichever variable it is. `ADMIN_PASSWORD`
+is also captured once, when `lib/auth.js` loads, so instances of the old deployment that are still
+warm go on accepting the old password. Rotate it expecting a window where both the old and new value
+are live somewhere, rather than a clean cutover.
 
 ## Hardening a public instance
 
@@ -111,16 +113,23 @@ entirely — reasonable locally, not on a public URL.
 
 Note the limit is per warm instance, not global (see
 [architecture](architecture.md#rate-limiting)). It stops runaway scripts, not a distributed
-attacker. If you need real protection, put Vercel's WAF or Cloudflare in front.
+attacker. If you need real protection, use Vercel's own firewall. A proxy such as Cloudflare in front
+of Vercel does not mix with this limit: Vercel replaces `X-Forwarded-For` with the address that
+connected to it, so everyone behind the proxy shares the proxy's few addresses.
 
-**Behind a proxy, set `TRUST_PROXY=true`.** The limit counts per client, and by default that
+**On Vercel, set `TRUST_PROXY=true`.** The limit counts per client, and by default that
 means the socket address, because `X-Forwarded-For` is a header the caller sends — keying on it
 let one client hand itself a fresh allowance every request by changing one string, which is the
 runaway script the limit exists to stop rather than the distributed attacker it does not.
 
 Leaving it unset behind a proxy is safe but blunt: every client arrives from the proxy's address,
-so they share one bucket and the cap becomes per-instance rather than per-client. Setting it is a
-statement that you know what sits in front and that it controls the header.
+so they share one bucket and the cap becomes per-instance rather than per-client.
+
+**Behind your own proxy, set it only if the proxy _replaces_ `X-Forwarded-For`.** The first address
+in the header is the one counted. A proxy that appends to what the client sent, as nginx does with
+`$proxy_add_x_forwarded_for`, leaves the client in charge of that first address, and with it of the
+rate limit and the limit on password guesses. In nginx use
+`proxy_set_header X-Forwarded-For $remote_addr;`.
 
 ### 3. Use a real admin password
 
@@ -133,7 +142,7 @@ is safe to publish for that reason — see decision 17.
 
 Inspector sessions expire 24 hours after they are created — absolutely, not sliding, so an active
 session expires on schedule too. Each holds at most fifty captures of at most 64 KB. Request logs expire after `logTTLDays`
-(7 by default). Payments expire a week after they are first saved (`PAYMENT_TTL_SECONDS`), and can
+(7 by default; the deployed store never keeps one longer than 7), and at most 500 are kept. Payments expire a week after they are first saved (`PAYMENT_TTL_SECONDS`), and can
 be deleted sooner through the dashboard, `DELETE /api/admin/payments/:invoiceNo`, or
 `POST /api/admin/payments/clear`. Payments stored before retention existed have no deadline and stay
 until deleted.

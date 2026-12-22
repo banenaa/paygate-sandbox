@@ -295,6 +295,10 @@ directly, because the divergence lives in a branch a test run never takes. Anyth
 differently per backend needs a test at the level where both halves are reachable, or only the
 half that was already right gets tested.
 
+_Later:_ Vercel retired KV in December 2024 and moved existing stores to Upstash, which answers the same
+REST API, so nothing here changed. A new deployment installs Upstash from the Marketplace
+([deployment.md](deployment.md#storage)).
+
 ---
 
 ## 11. A callback delivered and not recorded is this tool failing
