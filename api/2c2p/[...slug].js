@@ -19,6 +19,7 @@ import { enforceRateLimit } from '../../lib/rateLimit.js';
 import handleInquiry from '../../lib/inquiryHandler.js';
 import { publicOrigin } from '../../lib/urlUtils.js';
 import { renderMockQr } from '../../lib/qrImage.js';
+import { isOversizedPaymentRequest, MAX_PAYMENT_REQUEST_BYTES } from '../../lib/paymentInput.js';
 
 const LOG_TIMEOUT_MS = 2000;
 
@@ -79,6 +80,16 @@ export default async function handler(request, response) {
     return response.status(404).json({
       respCode: '9004',
       respDesc: 'The path value is not valid'
+    });
+  }
+  
+  // As the token route does. These routes store what they are sent too, in the
+  // payment or in the log, and had no limit: a payment made here took a name
+  // of a megabyte.
+  if (isOversizedPaymentRequest(request.body)) {
+    return response.status(413).json({
+      respCode: '9004',
+      respDesc: `The request value is not valid: larger than ${MAX_PAYMENT_REQUEST_BYTES} bytes`
     });
   }
   

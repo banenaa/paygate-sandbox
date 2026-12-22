@@ -54,12 +54,12 @@ describe('links the sandbox hands out', () => {
       card: 'tokn_test_card',
       return_uri: receiver.url
     });
-    const charge = body.data;
+    const charge = body;
     assert.equal(charge.status, 'pending');
     await assertAuthorizesHere(charge, 120000);
 
     const fetched = await (await fetch(`${sandbox.baseUrl}/api/omise/charges/${charge.id}`)).json();
-    assert.equal(fetched.authorize_uri ?? fetched.data?.authorize_uri, charge.authorize_uri);
+    assert.equal(fetched.authorize_uri, charge.authorize_uri);
   });
 
   test('a redirect source carries no authorize_uri; the charge made from it does', async () => {
@@ -78,7 +78,7 @@ describe('links the sandbox hands out', () => {
       source: source.id,
       return_uri: receiver.url
     });
-    await assertAuthorizesHere(body.data, 80000);
+    await assertAuthorizesHere(body, 80000);
   });
 
   test('a 2C2P QR payment points at a QR image this instance serves', async () => {
@@ -189,7 +189,7 @@ describe('links in a webhook, with no MOCK_SERVER_URL set', () => {
       metadata: { invoiceNo },
       webhook_endpoints: [receiver.url]
     });
-    assert.equal(body.data.status, 'pending');
+    assert.equal(body.status, 'pending');
 
     const before = receiver.requests.length;
     await postJson(`${sandbox.baseUrl}/api/admin/payments/${encodeURIComponent(invoiceNo)}/callback`, {}, adminHeaders());

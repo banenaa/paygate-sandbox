@@ -58,7 +58,7 @@ describe('provider-specific forced errors', () => {
     // The baseline the rest depend on: without it, a suite where everything
     // errors would still look like the settings were working.
     assert.equal((await token2c2p()).respCode, '0000');
-    assert.equal((await omiseCharge()).object, undefined, 'a successful charge is not an error');
+    assert.equal((await omiseCharge()).object, 'charge');
   });
 
   test('forceError2c2p applies to a 2C2P request', async () => {
@@ -80,6 +80,20 @@ describe('provider-specific forced errors', () => {
     const charge = await omiseCharge();
     assert.equal(charge.object, 'error');
     assert.equal(charge.code, 'processing_error');
+  });
+
+  test('retrieving a charge can be forced to fail and made slow, like every other call', async () => {
+    // It has a route file of its own, which applied neither.
+    const { id } = await omiseCharge();
+    const retrieve = headers => fetch(`${sandbox.baseUrl}/api/omise/charges/${id}`, { headers });
+
+    const forced = await (await retrieve({ 'x-mock-error': 'processing_error' })).json();
+    assert.equal(forced.code, 'processing_error');
+
+    const began = Date.now();
+    const slow = await (await retrieve({ 'x-mock-delay': '300' })).json();
+    assert.ok(Date.now() - began >= 290, 'the delay was not applied');
+    assert.equal(slow.id, id);
   });
 
   test('forceErrorOmise leaves 2C2P alone', async () => {

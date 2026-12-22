@@ -118,6 +118,13 @@ Either way, the crypto layer needs its own test against the provider's real sand
 least once. This tool is for the state machine around it: the declines, the duplicates,
 the ordering and the timeouts.
 
+**Webhook signatures.** Omise signs its webhooks (`Omise-Signature`); callbacks from here are
+unsigned, so the code that checks a signature is not exercised. It is what stops a forged "paid"
+callback, so test it on its own.
+
+**Omise's error statuses.** A forced Omise error answers `200` with an error body, where Omise answers
+with a 4xx or 5xx. A client that retries on the HTTP status will not retry here.
+
 ## Documentation
 
 | Document | Contents |

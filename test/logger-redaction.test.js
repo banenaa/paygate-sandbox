@@ -144,3 +144,38 @@ describe('sanitizeHeaders, called directly', () => {
   });
 });
 
+describe('card details in the request log', () => {
+  let sandbox;
+
+  before(async () => {
+    sandbox = await startSandbox();
+  });
+
+  after(async () => {
+    await sandbox?.stop();
+  });
+
+  test('keeps the last four digits of a card number and none of its security code', async () => {
+    const { status } = await postJson(`${sandbox.baseUrl}/api/omise/tokens`, {
+      card: { name: 'A Payer', number: '4242 4242 4242 4242', security_code: '987', expiration_month: 12 }
+    });
+    assert.equal(status, 200);
+
+    const { logs } = await (await fetch(`${sandbox.baseUrl}/api/admin/logs`, { headers: adminHeaders() })).json();
+    const { card } = logs[0].request.body;
+    assert.deepEqual(card, {
+      name: 'A Payer', number: '[REDACTED] 4242', security_code: '[REDACTED]', expiration_month: 12
+    });
+  });
+
+  test('leaves a masked card number and other fields as they were', async () => {
+    const invoiceNo = uniqueInvoice();
+    await postJson(`${sandbox.baseUrl}/api/2c2p/token`, {
+      invoiceNo, amount: 100, cardNo: '411111XXXXXX1111', userDefined1: '123456789012'
+    });
+    const { logs } = await (await fetch(`${sandbox.baseUrl}/api/admin/logs`, { headers: adminHeaders() })).json();
+    const { body } = logs.find(log => log.invoiceNo === invoiceNo).request;
+    assert.equal(body.cardNo, '411111XXXXXX1111');
+    assert.equal(body.userDefined1, '123456789012');
+  });
+});

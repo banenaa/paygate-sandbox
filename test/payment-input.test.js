@@ -67,6 +67,28 @@ describe('what a payment may be created from', () => {
     assert.equal(body.respCode, '9004');
   });
 
+  test('the same limit holds on every provider route that stores or logs a request', async () => {
+    const big = 'x'.repeat(17 * 1024);
+    for (const [path, body] of [
+      ['2c2p/payment', { paymentToken: 'mock_token_x', payment: { data: { name: big } } }],
+      ['2c2p/inquiry', { invoiceNo: big }],
+      ['2c2p/optionDetails', { paymentToken: big }],
+      ['omise/tokens', { card: { number: '4242424242424242', name: big } }],
+      ['omise/sources', { type: big, amount: 1, currency: 'thb' }]
+    ]) {
+      const { status } = await postJson(`${sandbox.baseUrl}/api/${path}`, body);
+      assert.equal(status, 413, path);
+    }
+  });
+
+  test('a forced error does not log a request over the limit', async () => {
+    const invoiceNo = 'I'.repeat(17 * 1024);
+    await postJson(`${sandbox.baseUrl}/api/omise/charges`, { metadata: { invoiceNo } },
+      { 'Content-Type': 'application/json', 'x-mock-error': 'processing_error' });
+    const { logs } = await (await fetch(`${sandbox.baseUrl}/api/admin/logs`, { headers: adminHeaders() })).json();
+    assert.equal(logs[0].invoiceNo, 'OVERSIZED_REQUEST');
+  });
+
   test('Omise refuses a metadata invoice number that is not a string, and a request over 16 KB', async () => {
     const charge = body => postJson(`${sandbox.baseUrl}/api/omise/charges`, { amount: 10000, currency: 'thb', ...body });
 

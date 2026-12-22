@@ -43,6 +43,7 @@ one that was obvious.
 29. [The review's lows: ids, error text, the dev server and the log write](#29-the-reviews-lows-ids-error-text-the-dev-server-and-the-log-write)
 30. [The demo is the front door, and the owner's sign-in is folded away](#30-the-demo-is-the-front-door-and-the-owners-sign-in-is-folded-away)
 31. [A visitor has settings and a request log of their own](#31-a-visitor-has-settings-and-a-request-log-of-their-own)
+32. [A repeat is the same callback, and a failure is one the provider sends](#32-a-repeat-is-the-same-callback-and-a-failure-is-one-the-provider-sends)
 
 ---
 
@@ -433,7 +434,7 @@ forcing an error for everything would pass.
 
 ## 16. The pattern all of this keeps producing
 
-Thirteen bugs here have had the same shape: **a defence that is present, correct and documented,
+Sixteen bugs here have had the same shape: **a defence that is present, correct and documented,
 sitting beside a path that goes around it.**
 
 | The defence | The path around it |
@@ -451,6 +452,9 @@ sitting beside a path that goes around it.**
 | Decoding an encoded invoice number on both sides of the admin API | The payment page read it back out of its own URL undecoded |
 | One table of 2C2P descriptions, so no code is described three ways | The status route kept tables of its own, and stored "Unknown" for the rest |
 | The metadata address refused in every spelling | A name that resolves to it, such as `169.254.169.254.nip.io` |
+| Rewrite rules that keep a replayed payload off a live host | A custom payload, the way a live one is replayed, skipped them |
+| A size limit on what an anonymous caller stores | Two 2C2P routes had none, and Omise checked it after logging |
+| Header redaction, again | Bodies were never looked at, and one held a card number and its security code |
 
 Most were found not by reading but by a probe against a running server, asking whether
 the thing the comment claimed was actually true — which is why `CLAUDE.md` says to go and check a
@@ -1135,6 +1139,49 @@ is applied, a visitor clearing the log) and five on the page.
   sends exactly what it lists, as it always has for the owner too. A visitor sees the duplicate on a callback sent
   with a status change. The docs say so, and since 1 December the setting itself does: "Send each single
   callback twice", with a line on what a sequence does instead.
+
+---
+
+## 32. A repeat is the same callback, and a failure is one the provider sends
+
+**Context.** A review on 22 December 2026 followed the scenario guide as a stranger would, and the
+duplicate-webhook scenario did not send a duplicate. When a payment had no reference number or
+approval code stored, each callback drew new random ones, and every Omise webhook got a new event
+id. A handler that correctly ignores an event it has seen, or an approval it has booked, saw two
+different payments. The scenario failed good handlers.
+
+The same review compared the Omise side with Omise's documentation. Creating a charge answered
+`{"data": {…}}` where Omise answers with the charge. A failed charge was sent as `charge.failure`, an
+event Omise does not have, with a null `failure_code`. The code for insufficient funds had an "s"
+Omise's does not.
+
+**Decision.**
+
+- **What a repeat has to repeat is worked out, not drawn.** The reference number and approval code
+  come from a hash of the payment when none is stored, so a callback, its repeat, an inquiry and a
+  later status change all name the same approval. An Omise event's id comes from the charge, the
+  event, the outcome and when the payment last changed.
+- **One builder for the Omise charge** (`lib/omiseCharge.js`). There were three, and they disagreed.
+- **A failure is `charge.complete`, with the status and one of Omise's failure codes.** The
+  documentation names no event for a failure, so this one is a choice, and api.md says so.
+- **Rewriting happens inside `executeCallback`**, where every callback passes, not in two of its three
+  callers.
+- **Card numbers and security codes are redacted from logged bodies**, and the 16 KB limit of
+  [decision 27](#27-what-an-anonymous-caller-stores-has-a-size-a-type-and-an-end) holds on every
+  provider route.
+- **Retrieving a charge takes the simulation headers.** It has a route file of its own, which applied
+  neither.
+
+Ten tests hold it, and all ten fail on the code before it.
+
+**Trade-off.**
+
+- **A client written against the old Omise shape breaks.** Code that reads `response.data.id`, or
+  listens for `charge.failure`, has to change. It would have broken against Omise too, and finding
+  that out here is what a sandbox is for.
+- **Two deliberate events with the same outcome cannot be told apart by id.** Sending "success" twice
+  is always a repeat. A second, different success needs a second payment, as it does in life.
+- **A forced Omise error still answers 200.** Omise uses 4xx and 5xx. The README says so.
 
 ---
 

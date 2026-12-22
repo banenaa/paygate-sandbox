@@ -11,146 +11,14 @@
 
 import { randomBytes } from 'node:crypto';
 import { savePayment, getPayment, getOmiseCharge } from '../../lib/storage.js';
-import { generateOmiseChargeId, generateOmiseTokenId, generateOmiseSourceId, generateTranRef, generateReferenceNo } from '../../lib/tokenGenerator.js';
+import { generateOmiseChargeId, generateOmiseTokenId, generateOmiseSourceId, generateTranRef } from '../../lib/tokenGenerator.js';
 import { applyDelay, checkForceError, getErrorResponse, getOmiseErrorResponse } from '../../lib/simulation.js';
 import { logRequest } from '../../lib/logger.js';
-import { rewriteUrl, omiseAuthorizeUri, publicOrigin } from '../../lib/urlUtils.js';
+import { rewriteUrl, publicOrigin } from '../../lib/urlUtils.js';
+import { buildOmiseCharge } from '../../lib/omiseCharge.js';
 import { renderMockQr } from '../../lib/qrImage.js';
 import { enforceRateLimit } from '../../lib/rateLimit.js';
 import { invoiceNoProblem, isOversizedPaymentRequest, MAX_PAYMENT_REQUEST_BYTES } from '../../lib/paymentInput.js';
-
-const OMISE_STATUS_MAP = {
-  pending: 'pending',
-  success: 'successful',
-  failed: 'failed',
-  cancelled: 'reversed',
-  expired: 'expired'
-};
-
-/**
- * Build an Omise charge object carrying every field of the documented one
- */
-function buildOmiseChargeObject(payment, amountInt, chargeId, request = null) {
-  const now = payment.createdAt || new Date().toISOString();
-  const updatedAt = payment.updatedAt || now;
-  const omiseStatus = OMISE_STATUS_MAP[payment.status] || 'pending';
-  
-  // Calculate fee based on transaction_fees (default 1.0% for THB)
-  const feeRate = 1.0; // Default fee rate percentage
-  const vatRate = 7.0; // VAT rate percentage
-  const fee = Math.round(amountInt * feeRate / 100);
-  const feeVat = Math.round(fee * vatRate / 100);
-  const net = amountInt - fee;
-  
-  // Calculate expires_at (7 days from creation for pending charges)
-  const expiresAt = new Date(now);
-  expiresAt.setDate(expiresAt.getDate() + 7);
-  const expiresAtISO = expiresAt.toISOString();
-  
-  // Determine boolean flags based on status
-  const isPaid = payment.status === 'success';
-  const isAuthorized = payment.status === 'success';
-  const isExpired = payment.status === 'expired';
-  const isVoided = payment.status === 'cancelled';
-  const isReversed = payment.status === 'cancelled';
-  
-  // Get IP from request if available
-  const ip = request?.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || 
-             request?.headers?.['x-real-ip'] || 
-             null;
-  
-  // Build refunds object with from/to fields
-  const refunds = {
-    object: 'list',
-    data: [],
-    limit: 20,
-    offset: 0,
-    total: 0,
-    location: `/charges/${chargeId}/refunds`,
-    order: 'chronological',
-    from: '1970-01-01T00:00:00Z',
-    to: updatedAt
-  };
-  
-  // Build transaction_fees object
-  const transactionFees = {
-    fee_flat: '0.0',
-    fee_rate: feeRate.toString(),
-    vat_rate: vatRate.toString()
-  };
-  
-  // Build platform_fee object
-  const platformFee = {
-    fixed: null,
-    amount: null,
-    percentage: null
-  };
-  
-  // Build complete charge object
-  const charge = {
-    object: 'charge',
-    id: chargeId,
-    location: `/charges/${chargeId}`,
-    amount: amountInt,
-    acquirer_reference_number: null,
-    net: net,
-    fee: fee,
-    fee_vat: feeVat,
-    interest: 0,
-    interest_vat: 0,
-    funding_amount: amountInt,
-    refunded_amount: 0,
-    transaction_fees: transactionFees,
-    platform_fee: platformFee,
-    currency: (payment.currencyCode || 'THB').toLowerCase(),
-    funding_currency: (payment.currencyCode || 'THB').toLowerCase(),
-    ip: ip,
-    refunds: refunds,
-    link: null,
-    description: payment.description || null,
-    metadata: payment.omiseMetadata || {},
-    card: payment.omiseCard || null,
-    source: payment.omiseSource || null,
-    schedule: null,
-    linked_account: null,
-    customer: null,
-    dispute: null,
-    transaction: payment.tranRef || (isPaid ? generateReferenceNo() : null),
-    failure_code: null,
-    failure_message: null,
-    merchant_advice: null,
-    status: omiseStatus,
-    authorize_uri: omiseAuthorizeUri(payment, request),
-    return_uri: payment.frontendReturnUrl ? rewriteUrl(payment.frontendReturnUrl) : null,
-    created_at: now,
-    paid_at: isPaid ? updatedAt : null,
-    authorized_at: isAuthorized ? updatedAt : null,
-    expires_at: expiresAtISO,
-    expired_at: isExpired ? updatedAt : null,
-    reversed_at: isReversed ? updatedAt : null,
-    multi_capture: false,
-    zero_interest_installments: false,
-    branch: null,
-    terminal: null,
-    device: null,
-    authorized: isAuthorized,
-    capturable: false,
-    capture: true,
-    disputable: isPaid,
-    livemode: false,
-    refundable: isPaid,
-    partially_refundable: isPaid,
-    reversed: isReversed,
-    reversible: false,
-    voided: isVoided,
-    paid: isPaid,
-    expired: isExpired,
-    can_perform_void: false,
-    approval_code: payment.approvalCode || null
-  };
-  
-  return charge;
-}
 
 export default async function handler(request, response) {
   const startTime = Date.now();
@@ -303,6 +171,16 @@ export default async function handler(request, response) {
       hasBody: !!request.body,
       timestamp: new Date().toISOString()
     });
+    
+    // Before the delay and the forced error, on every route: each of them logs
+    // the request, so each of them stores what arrived.
+    if (isOversizedPaymentRequest(request.body)) {
+      return logAndRespond(413, {
+        object: 'error',
+        code: 'request_too_large',
+        message: `request body must be at most ${MAX_PAYMENT_REQUEST_BYTES} bytes`
+      }, 'OVERSIZED_REQUEST');
+    }
     
     // Apply simulation delay
     await applyDelay(request);
@@ -528,13 +406,6 @@ async function handleCreateCharge(request, response, logAndRespond) {
   const body = request.body;
 
   // Checked before the invoice number is used for anything, logging included.
-  if (isOversizedPaymentRequest(body)) {
-    return logAndRespond(413, {
-      object: 'error',
-      code: 'request_too_large',
-      message: `request body must be at most ${MAX_PAYMENT_REQUEST_BYTES} bytes`
-    }, 'OVERSIZED_REQUEST');
-  }
   const invoiceProblem = body?.metadata?.invoiceNo ? invoiceNoProblem(body.metadata.invoiceNo) : null;
   if (invoiceProblem) {
     return logAndRespond(400, {
@@ -667,12 +538,7 @@ async function handleCreateCharge(request, response, logAndRespond) {
   }
   
   // Build complete charge object with all fields
-  const chargeObject = buildOmiseChargeObject(payment, amountInt, chargeId, request);
-  
-  // Wrap in data object to match real API response
-  const chargeResponse = {
-    data: chargeObject
-  };
+  const chargeResponse = buildOmiseCharge(payment, request);
   
   console.log('✅ Omise charge created successfully, calling logAndRespond:', { 
     invoiceNo, 
@@ -714,11 +580,7 @@ async function handleGetCharge(request, response, chargeId, logAndRespond) {
     }, null);
   }
   
-  // Convert amount from main unit (THB) back to smallest currency unit (satangs)
-  const amountInSmallestUnit = Math.round((payment.amount || 0) * 100);
-  
-  // Build complete charge object with all fields
-  const chargeObject = buildOmiseChargeObject(payment, amountInSmallestUnit, payment.omiseChargeId || chargeId, request);
+  const chargeObject = buildOmiseCharge(payment, request);
   
   console.log('✅ Omise charge retrieved, logging response with invoiceNo:', payment.invoiceNo);
   return logAndRespond(200, chargeObject, payment.invoiceNo);

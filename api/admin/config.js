@@ -133,7 +133,7 @@ const RESPONSE_CODES = {
       // Authentication & Authorization
       { code: 'authentication_failure', desc: 'Authentication failed', category: 'Authentication' },
       { code: 'card_declined', desc: 'Card was declined by bank', category: 'Card' },
-      { code: 'insufficient_funds', desc: 'Insufficient funds', category: 'Card' },
+      { code: 'insufficient_fund', desc: 'Insufficient funds', category: 'Card' },
       { code: 'invalid_card', desc: 'Invalid card number', category: 'Card' },
       { code: 'invalid_card_number', desc: 'Invalid card number format', category: 'Card' },
       { code: 'invalid_card_token', desc: 'Invalid card token', category: 'Card' },

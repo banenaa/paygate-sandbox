@@ -1,0 +1,4 @@
+# Nothing of this repository's own runs here. Husky starts a machine's own hook
+# setup (~/.config/husky/init.sh) only for a hook that has a file, so this file
+# lets that setup see the commit message.
+:
