@@ -7,9 +7,10 @@ purpose — the reasoning lives in [`docs/`](docs/), not in a second copy of it.
 
 A sandbox that emulates the 2C2P and Omise payment APIs so an integration can
 be tested against declines, duplicate webhooks, out-of-order callbacks and
-timeouts on demand. It is deployed publicly and its admin password is in the
-repository, so **treat every input as attacker-controlled** even though the
-data is fake.
+timeouts on demand. It is deployed publicly, and anyone may sign in to the demo
+with a published password, so **treat every input as attacker-controlled** even
+though the data is fake. The default admin password is in the repository too; a
+deployment refuses it, and the public one holds a real secret.
 
 | Document | Contents |
 | --- | --- |

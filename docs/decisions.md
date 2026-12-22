@@ -295,6 +295,9 @@ directly, because the divergence lives in a branch a test run never takes. Anyth
 differently per backend needs a test at the level where both halves are reachable, or only the
 half that was already right gets tested.
 
+_Later:_ the KV half is no longer out of the suite's reach. `test/storage-kv.test.js` runs it against a
+stand-in (decision 27).
+
 _Later:_ Vercel retired KV in December 2024 and moved existing stores to Upstash, which answers the same
 REST API, so nothing here changed. A new deployment installs Upstash from the Marketplace
 ([deployment.md](deployment.md#storage)).
@@ -542,6 +545,9 @@ applies to their payments too, and they can see it but not change it. The ten-a-
 limit covers admin attempts as well, so an owner who mistypes ten times waits a minute. And the
 admin can no longer see what visitors did, except by opening a visitor invoice number directly.
 
+*Later:* visitors have settings of their own, which start at the defaults, and the owner's no longer apply to
+their payments (decision 31).
+
 ---
 
 ## 18. The browser holds a session, not the password
@@ -765,6 +771,9 @@ tried, and a regular expression for `switchTab` read the rest of the file), and 
   and the hover colour (34 pairs failed at first), and the text colours moved by a few steps of lightness,
   not by a change of hue. Hovering each row of the demo data in Chrome, light and dark, finds no contrast
   violation; the same check on the site before the fix finds 19 in dark.
+
+*Later:* the first four are closed. Tabs take the arrow keys, the page behind a dialog is inert, the row's "⋯" is a
+disclosure and a failure toast stays until dismissed (decision 25), and a row of tabs is one Tab stop (decision 26).
 
 ## 23. The payments page is a title and a strip, and the payment page is a title and a list
 
@@ -1097,6 +1106,7 @@ form again.
   that on every sign-in.
 - **A visitor still cannot see settings or the request log.** Those stay the owner's, as decision 17 set out; the
   page now says so beside the button instead of under a password.
+  *Later:* they have settings and a request log of their own (decision 31); the owner's are still the owner's.
 
 ## 31. A visitor has settings and a request log of their own
 
