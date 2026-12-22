@@ -327,9 +327,16 @@ were not. Same file, same problem, solved in one place and not the other.
 
 **Trade-off, stated in the code rather than implied away.** On the local store the append is
 genuinely atomic: the read and write are synchronous, so with no await between them an interleave
-has nowhere to happen. On KV it is not and cannot be here — there is no compare-and-set, and two
-serverless instances share nothing but the store. The window becomes two adjacent calls instead of
+has nowhere to happen. On KV it is not: a payment is one JSON value, read whole and written whole, and
+two serverless instances share nothing but the store. The window becomes two adjacent calls instead of
 a network round trip. That is the whole of the improvement, and the comment says so.
+
+It could be closed. The history could be a Redis list of its own, appended with `RPUSH`, or the append a
+Lua script; the client has both. That would give the two stores different shapes and leave the payments
+already stored to be moved, to save one line of a sandbox's history when two callbacks land together. It
+was not worth it here, and would be in a service that had to account for every callback. (Until 22
+December 2026 this said KV could not do it, which was wrong.) A payment's `statusHistory` has the same
+window on KV: two status changes at the same moment can lose one.
 
 The test that earns this is not the one that asserts the fix. It is the mutation that inserts a
 single yield between the read and the write: one is enough to lose six of thirty, which is what
@@ -343,8 +350,8 @@ tests the atomicity claim instead of restating it.
 client could not exhaust storage. Measured: a single request carrying a 5 MB body was stored
 whole. The cap never looked at size.
 
-**Decision.** Bodies are bounded once serialised — three orders of magnitude above a payment
-callback — and an oversized one is truncated to a readable excerpt rather than refused. A `413`
+**Decision.** Bodies are bounded once serialised — at 64 KB, 35 to 110 times the size of the callbacks
+sent from here — and an oversized one is truncated to a readable excerpt rather than refused. A `413`
 would tell a gateway its delivery failed and leave nothing to inspect, which is the opposite of
 what this endpoint is for.
 
