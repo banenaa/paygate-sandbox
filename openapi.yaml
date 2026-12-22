@@ -397,8 +397,11 @@ paths:
     post:
       tags: [Admin]
       summary: Update simulation settings
+      description: >-
+        A visitor's token changes that visitor's own settings, never the instance's, and may not
+        set `logTTLDays`.
       operationId: updateConfig
-      security: [{ adminPassword: [] }]
+      security: [{ adminPassword: [] }, { demoToken: [] }]
       requestBody:
         required: true
         content:
@@ -722,6 +725,7 @@ components:
         forceError2c2p: { type: string, nullable: true }
         forceErrorOmise: { type: string, nullable: true }
         logTTLDays: { type: integer, minimum: 1 }
+        autoRefresh: { type: boolean, description: Whether the dashboard refreshes its list by itself. }
         customFieldPresets:
           type: array
           items:
